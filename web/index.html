@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>codecite</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #14171c; --muted: #5d6673; --faint: #8a93a0;
+    --line: #e3e6eb; --accent: #3a5bd9; --accent-ink: #ffffff; --accent-soft: #e8edfd;
+    --code-bg: #f8f9fb; --kw: #a3307c; --str: #2f7a3c; --com: #8a93a0; --num: #b2561b; --ty: #2d62b8;
+    --warn: #9a5b00; --warn-bg: #fff4e0; --pr: #7a3fc7; --doc: #0f7d78;
+    --shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.06);
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --panel: #171a20; --ink: #e7eaf0; --muted: #a0a8b5; --faint: #6c7584;
+      --line: #262b34; --accent: #7f9cff; --accent-ink: #0f1115; --accent-soft: #1d2540;
+      --code-bg: #12151a; --kw: #e283c4; --str: #8fd19e; --com: #6c7584; --num: #f0a36c; --ty: #8ab4ff;
+      --warn: #ffcf7a; --warn-bg: #2d2410; --pr: #b993f5; --doc: #5fd0c9;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre { font-family: var(--mono); font-size: 12.5px; }
+
+  header { border-bottom: 1px solid var(--line); background: var(--panel); }
+  .bar { max-width: 1320px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 14px; }
+  .logo { font-weight: 700; letter-spacing: -.02em; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+  .logo .mark { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: var(--accent-ink);
+    display: grid; place-items: center; font: 700 12px var(--mono); }
+  .corpus { color: var(--muted); font-size: 13px; }
+  .corpus code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
+  .spacer { flex: 1; }
+
+  main { max-width: 1320px; margin: 0 auto; padding: 28px 24px 60px; }
+  .ask { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 16px; }
+  .ask textarea { width: 100%; resize: vertical; min-height: 56px; border: 0; outline: 0; background: transparent;
+    color: var(--ink); font: 16px/1.5 var(--sans); }
+  .ask textarea::placeholder { color: var(--faint); }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .seg button { border: 0; background: transparent; color: var(--muted); padding: 6px 11px; font: 500 13px var(--sans); cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--accent-soft); color: var(--accent); }
+  select { border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink);
+    padding: 6px 10px; font: 13px var(--sans); }
+  .btn { border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink);
+    padding: 7px 14px; font: 600 13px var(--sans); cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .kbd { color: var(--faint); font-size: 12px; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 2px 0; }
+  .chip { border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 999px;
+    padding: 4px 11px; font-size: 13px; cursor: pointer; }
+  .chip:hover { color: var(--ink); border-color: var(--faint); }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 22px; margin-top: 24px; }
+  @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+  .col h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); margin: 0 0 10px; font-weight: 600; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+  .answer { padding: 18px 20px; position: sticky; top: 16px; }
+  .answer p { margin: 0 0 10px; }
+  .answer ul { margin: 6px 0 10px; padding-left: 20px; }
+  .answer code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .cite { display: inline-grid; place-items: center; min-width: 20px; height: 18px; padding: 0 5px; margin: 0 1px;
+    border-radius: 5px; background: var(--accent-soft); color: var(--accent); font: 600 11px var(--mono);
+    cursor: pointer; vertical-align: 1px; }
+  .cite.bad { background: var(--warn-bg); color: var(--warn); cursor: help; }
+  .meta { display: flex; gap: 12px; color: var(--faint); font-size: 12px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .warn { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 12px; }
+  .empty { color: var(--faint); padding: 28px 20px; text-align: center; }
+  .err { color: #c2412d; white-space: pre-wrap; font-family: var(--mono); font-size: 12.5px; }
+
+  .src { margin-bottom: 12px; overflow: hidden; transition: border-color .2s, box-shadow .2s; }
+  .src.flash { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .src.dim { opacity: .62; }
+  .src-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; user-select: none; }
+  .num { font: 600 12px var(--mono); color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 1px 7px; }
+  .loc { font: 500 13px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sym { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { font: 600 10.5px var(--sans); text-transform: uppercase; letter-spacing: .05em; border-radius: 5px; padding: 1px 6px;
+    border: 1px solid currentColor; color: var(--faint); flex: none; }
+  .tag.pr { color: var(--pr); } .tag.doc { color: var(--doc); }
+  .score { margin-left: auto; color: var(--faint); font: 12px var(--mono); flex: none; }
+  .src-body { border-top: 1px solid var(--line); background: var(--code-bg); max-height: 420px; overflow: auto; }
+  .src-body pre { margin: 0; padding: 10px 0; }
+  .ln { display: inline-block; width: 52px; padding-right: 12px; text-align: right; color: var(--faint); user-select: none; }
+  .row { padding-right: 14px; white-space: pre; }
+  .prose { padding: 12px 16px; white-space: pre-wrap; font: 13px/1.55 var(--sans); }
+  .k { color: var(--kw); } .s { color: var(--str); } .c { color: var(--com); font-style: italic; } .n { color: var(--num); } .t { color: var(--ty); }
+  .open-link { font-size: 12px; flex: none; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent);
+    border-radius: 50%; animation: s .8s linear infinite; vertical-align: -2px; margin-right: 8px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo"><span class="mark">cc</span>codecite</div>
+    <div class="corpus" id="corpus">loading index…</div>
+    <div class="spacer"></div>
+    <a class="corpus" href="https://github.com/" id="repo-link" target="_blank" rel="noopener"></a>
+  </div>
+</header>
+<main>
+  <section class="ask card">
+    <textarea id="q" rows="2" placeholder="Ask about the codebase — e.g. “where are bind group layouts deduplicated?”"></textarea>
+    <div class="controls">
+      <div class="seg" id="modes">
+        <button data-mode="bm25">BM25</button><button data-mode="dense">Dense</button><button data-mode="hybrid">Hybrid</button><button data-mode="rerank">Hybrid + rerank</button>
+      </div>
+      <select id="backend" title="Answer model"></select>
+      <div class="spacer"></div>
+      <span class="kbd">Ctrl+Enter to ask</span>
+      <button class="btn" id="search-btn">Search only</button>
+      <button class="btn primary" id="ask-btn">Ask</button>
+    </div>
+  </section>
+  <div class="examples" id="examples"></div>
+
+  <div class="grid">
+    <div class="col">
+      <h2>Answer</h2>
+      <div class="card answer" id="answer"><div class="empty">Answers cite the excerpts on the right as <span class="cite">1</span>. Click one to jump to the code.</div></div>
+    </div>
+    <div class="col">
+      <h2 id="sources-title">Sources</h2>
+      <div id="sources"></div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let mode = 'rerank', busy = false;
+
+const EXAMPLES = [
+  'Where are bind group layouts deduplicated?',
+  'How does wgpu-core decide when a buffer can be destroyed?',
+  'Which code translates WGSL into SPIR-V?',
+  'Where is the Vulkan surface swapchain recreated after resize?',
+];
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+}
+document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+
+for (const e of EXAMPLES) {
+  const c = document.createElement('button');
+  c.className = 'chip'; c.textContent = e;
+  c.onclick = () => { $('#q').value = e; run(true); };
+  $('#examples').appendChild(c);
+}
+
+fetch('/api/info').then(r => r.json()).then(info => {
+  $('#corpus').innerHTML = `<code>${esc(info.repo)}</code> · ${esc(info.corpus)} · <code>${esc(info.commit.slice(0, 9))}</code> · ${info.chunks.toLocaleString()} chunks`;
+  $('#repo-link').textContent = 'GitHub ↗';
+  $('#repo-link').href = `https://github.com/${info.repo}/tree/${info.commit}`;
+  setMode(info.mode || 'rerank');
+  for (const b of info.backends) {
+    const o = document.createElement('option'); o.value = o.textContent = b; $('#backend').appendChild(o);
+  }
+});
+
+// Small Rust highlighter: comments, strings, keywords, numbers, types.
+const KW = new Set('as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while'.split(' '));
+function highlight(line) {
+  const re = /(\/\/.*$)|("(?:[^"\\]|\\.)*")|('(?:[^'\\]|\\.)')|\b(\d[\d_]*(?:\.\d+)?(?:[iuf](?:8|16|32|64|128|size))?)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b/g;
+  let out = '', last = 0, m;
+  while ((m = re.exec(line))) {
+    out += esc(line.slice(last, m.index));
+    const [t] = m;
+    if (m[1]) out += `<span class="c">${esc(t)}</span>`;
+    else if (m[2] || m[3]) out += `<span class="s">${esc(t)}</span>`;
+    else if (m[4]) out += `<span class="n">${esc(t)}</span>`;
+    else if (KW.has(t)) out += `<span class="k">${t}</span>`;
+    else if (/^[A-Z]/.test(t)) out += `<span class="t">${t}</span>`;
+    else out += esc(t);
+    last = m.index + t.length;
+  }
+  return out + esc(line.slice(last));
+}
+
+function codeView(h) {
+  if (h.source === 'pr' || !h.path.endsWith('.rs')) {
+    return `<div class="prose">${esc(h.text)}</div>`;
+  }
+  const rows = h.text.split('\n').map((l, i) =>
+    `<div class="row"><span class="ln">${h.start + i}</span>${highlight(l)}</div>`).join('');
+  return `<pre>${rows}</pre>`;
+}
+
+function renderSources(hits, cited) {
+  const box = $('#sources');
+  box.innerHTML = '';
+  $('#sources-title').textContent = `Sources (${hits.length})`;
+  hits.forEach((h, i) => {
+    const el = document.createElement('div');
+    el.className = 'card src' + (cited && !cited.has(h.n) ? ' dim' : '');
+    el.id = `src-${h.n}`;
+    const tag = h.source === 'pr' ? '<span class="tag pr">PR</span>' : h.source === 'doc' ? '<span class="tag doc">doc</span>' : '';
+    el.innerHTML = `
+      <div class="src-head">
+        <span class="num">${h.n}</span>${tag}
+        <div style="min-width:0"><div class="loc">${esc(h.location)}</div><div class="sym">${esc(h.symbol)}</div></div>
+        <span class="score">${h.score.toFixed(3)}</span>
+        <a class="open-link" href="${h.url}" target="_blank" rel="noopener" onclick="event.stopPropagation()">open ↗</a>
+      </div>
+      <div class="src-body" ${i < 3 || (cited && cited.has(h.n)) ? '' : 'hidden'}>${codeView(h)}</div>`;
+    el.querySelector('.src-head').onclick = () => { const b = el.querySelector('.src-body'); b.hidden = !b.hidden; };
+    box.appendChild(el);
+  });
+}
+
+function jump(n) {
+  const el = document.getElementById(`src-${n}`);
+  if (!el) return;
+  el.querySelector('.src-body').hidden = false;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400);
+}
+
+// Minimal markdown: code spans, bold, bullets, paragraphs, and [n] citations.
+function renderAnswer(text, nSources) {
+  const inline = s => esc(s)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (_, g) => g.split(/\s*,\s*/).map(n =>
+      +n >= 1 && +n <= nSources
+        ? `<span class="cite" onclick="jump(${+n})">${n}</span>`
+        : `<span class="cite bad" title="No excerpt ${n} was provided: this citation is invented">${n}</span>`).join(''));
+  let html = '', list = false;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    const bullet = /^[-*•]\s+/.test(line);
+    if (bullet && !list) { html += '<ul>'; list = true; }
+    if (!bullet && list) { html += '</ul>'; list = false; }
+    if (bullet) html += `<li>${inline(line.replace(/^[-*•]\s+/, ''))}</li>`;
+    else if (line) html += `<p>${inline(line.replace(/^#+\s*/, ''))}</p>`;
+  }
+  return html + (list ? '</ul>' : '');
+}
+
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+async function run(withAnswer) {
+  const q = $('#q').value.trim();
+  if (!q || busy) return;
+  busy = true; $('#ask-btn').disabled = $('#search-btn').disabled = true;
+  const ans = $('#answer');
+  try {
+    if (withAnswer) {
+      ans.innerHTML = `<div class="empty"><span class="spin"></span>Retrieving and asking ${esc($('#backend').value)}…</div>`;
+      const t = performance.now();
+      const r = await post('/api/ask', { q, mode, backend: $('#backend').value });
+      const a = r.answer;
+      const cited = new Set(a.sources.filter(s => s.cited).map(s => s.n));
+      renderSources(r.hits, cited);
+      const warn = a.invalid_citations.length
+        ? `<div class="warn">The model cited excerpt ${a.invalid_citations.join(', ')}, which it was never given.</div>` : '';
+      const none = cited.size === 0 ? `<div class="warn">This answer cites nothing; treat it as unsupported.</div>` : '';
+      ans.innerHTML = warn + none + renderAnswer(a.text, a.sources.length) +
+        `<div class="meta"><span>${esc(a.backend)}</span><span>model ${a.seconds.toFixed(1)}s</span><span>total ${((performance.now() - t) / 1000).toFixed(1)}s</span><span>${cited.size}/${a.sources.length} excerpts cited</span></div>`;
+    } else {
+      const r = await post('/api/search', { q, mode, k: 20 });
+      renderSources(r.hits, null);
+      ans.innerHTML = `<div class="empty">${r.hits.length} results in ${r.ms} ms (${mode}). Press <b>Ask</b> for an answer.</div>`;
+    }
+  } catch (e) {
+    ans.innerHTML = `<div class="err">${esc(String(e.message || e))}</div>`;
+  } finally {
+    busy = false; $('#ask-btn').disabled = $('#search-btn').disabled = false;
+  }
+}
+
+$('#ask-btn').onclick = () => run(true);
+$('#search-btn').onclick = () => run(false);
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) run(true); });
+setMode('rerank');
+</script>
+</body>
+</html>
