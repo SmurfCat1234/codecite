@@ -34,6 +34,18 @@ pub struct Answer {
     pub seconds: f32,
 }
 
+/// Chunks retrieved for a question, diversified to at most two per file.
+pub fn context_hits(
+    s: &mut crate::search::Searcher,
+    question: &str,
+    mode: crate::search::Mode,
+) -> Result<Vec<Hit>> {
+    let hits = s.search(question, mode, 40)?;
+    let mut hits = crate::search::diversify(&s.chunks, &hits, 2);
+    hits.truncate(CONTEXT_CHUNKS);
+    Ok(hits)
+}
+
 pub fn permalink(meta: &Meta, c: &Chunk) -> String {
     if c.source == "pr" {
         let n = c.path.trim_start_matches("PR #");
@@ -54,7 +66,12 @@ If the excerpts do not contain the answer, say so plainly and say what you would
 do not guess and do not cite an excerpt that does not support the claim. \
 Keep it short: a direct answer in 2-6 sentences, then at most 4 bullet points of key locations.";
 
-pub fn build_prompt(meta: &Meta, chunks: &[Chunk], hits: &[Hit], question: &str) -> (String, String, usize) {
+pub fn build_prompt(
+    meta: &Meta,
+    chunks: &[Chunk],
+    hits: &[Hit],
+    question: &str,
+) -> (String, String, usize) {
     let system = SYSTEM.replace("{corpus}", &meta.corpus);
     let mut user = format!("Question: {question}\n\nExcerpts:\n");
     let mut used = 0;
@@ -85,15 +102,15 @@ pub fn citations(text: &str) -> Vec<usize> {
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'[' {
-            if let Some(len) = text[i + 1..].find(']') {
-                let inner = &text[i + 1..i + 1 + len];
-                let nums: Vec<_> = inner.split([',', ' ']).filter(|s| !s.is_empty()).collect();
-                if !nums.is_empty() && nums.iter().all(|s| s.chars().all(|c| c.is_ascii_digit())) {
-                    out.extend(nums.iter().filter_map(|s| s.parse::<usize>().ok()));
-                }
-                i += len + 1;
+        if bytes[i] == b'['
+            && let Some(len) = text[i + 1..].find(']')
+        {
+            let inner = &text[i + 1..i + 1 + len];
+            let nums: Vec<_> = inner.split([',', ' ']).filter(|s| !s.is_empty()).collect();
+            if !nums.is_empty() && nums.iter().all(|s| s.chars().all(|c| c.is_ascii_digit())) {
+                out.extend(nums.iter().filter_map(|s| s.parse::<usize>().ok()));
             }
+            i += len + 1;
         }
         i += 1;
     }
@@ -112,8 +129,11 @@ pub fn answer(
     let text = backend.complete(&system, &user)?;
     let seconds = t.elapsed().as_secs_f32();
     let cited = citations(&text);
-    let mut invalid: Vec<usize> =
-        cited.iter().copied().filter(|n| *n == 0 || *n > provided).collect();
+    let mut invalid: Vec<usize> = cited
+        .iter()
+        .copied()
+        .filter(|n| *n == 0 || *n > provided)
+        .collect();
     invalid.sort_unstable();
     invalid.dedup();
     let sources = hits
@@ -132,7 +152,13 @@ pub fn answer(
             }
         })
         .collect();
-    Ok(Answer { text, sources, invalid_citations: invalid, backend: backend.label(), seconds })
+    Ok(Answer {
+        text,
+        sources,
+        invalid_citations: invalid,
+        backend: backend.label(),
+        seconds,
+    })
 }
 
 #[cfg(test)]
@@ -141,7 +167,10 @@ mod tests {
 
     #[test]
     fn finds_citations() {
-        assert_eq!(citations("a [1][3] b [2, 5] c [x] d [10]"), vec![1, 3, 2, 5, 10]);
+        assert_eq!(
+            citations("a [1][3] b [2, 5] c [x] d [10]"),
+            vec![1, 3, 2, 5, 10]
+        );
         assert_eq!(citations("arr[i] and [] and [ ]"), Vec::<usize>::new());
     }
 }

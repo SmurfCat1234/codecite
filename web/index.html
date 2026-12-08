@@ -161,13 +161,13 @@ for (const e of EXAMPLES) {
   $('#examples').appendChild(c);
 }
 
-fetch('/api/info').then(r => r.json()).then(info => {
+const infoReady = fetch('/api/info').then(r => r.json()).then(info => {
   $('#corpus').innerHTML = `<code>${esc(info.repo)}</code> · ${esc(info.corpus)} · <code>${esc(info.commit.slice(0, 9))}</code> · ${info.chunks.toLocaleString()} chunks`;
   $('#repo-link').textContent = 'GitHub ↗';
   $('#repo-link').href = `https://github.com/${info.repo}/tree/${info.commit}`;
-  setMode(info.mode || 'rerank');
+  if (!new URLSearchParams(location.search).get('mode')) setMode(info.mode || 'hybrid');
   for (const b of info.backends) {
-    const o = document.createElement('option'); o.value = o.textContent = b; $('#backend').appendChild(o);
+    const o = document.createElement('option'); o.value = b.spec; o.textContent = b.label; $('#backend').appendChild(o);
   }
 });
 
@@ -264,8 +264,7 @@ async function run(withAnswer) {
   const ans = $('#answer');
   try {
     if (withAnswer) {
-      ans.innerHTML = `<div class="empty"><span class="spin"></span>Retrieving and asking ${esc($('#backend').value)}…</div>`;
-      const t = performance.now();
+      ans.innerHTML = `<div class="empty"><span class="spin"></span>Retrieving and asking ${esc($('#backend').selectedOptions[0]?.textContent || '')}…</div>`;
       const r = await post('/api/ask', { q, mode, backend: $('#backend').value });
       const a = r.answer;
       const cited = new Set(a.sources.filter(s => s.cited).map(s => s.n));
@@ -274,7 +273,7 @@ async function run(withAnswer) {
         ? `<div class="warn">The model cited excerpt ${a.invalid_citations.join(', ')}, which it was never given.</div>` : '';
       const none = cited.size === 0 ? `<div class="warn">This answer cites nothing; treat it as unsupported.</div>` : '';
       ans.innerHTML = warn + none + renderAnswer(a.text, a.sources.length) +
-        `<div class="meta"><span>${esc(a.backend)}</span><span>model ${a.seconds.toFixed(1)}s</span><span>total ${((performance.now() - t) / 1000).toFixed(1)}s</span><span>${cited.size}/${a.sources.length} excerpts cited</span></div>`;
+        `<div class="meta"><span>${esc(a.backend)}</span><span>model ${a.seconds.toFixed(1)}s</span><span>${cited.size}/${a.sources.length} excerpts cited</span></div>`;
     } else {
       const r = await post('/api/search', { q, mode, k: 20 });
       renderSources(r.hits, null);
@@ -290,7 +289,17 @@ async function run(withAnswer) {
 $('#ask-btn').onclick = () => run(true);
 $('#search-btn').onclick = () => run(false);
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) run(true); });
-setMode('rerank');
+setMode('hybrid');
+
+// Shareable links: ?q=...&ask=1 (or &search=1) runs the query on load.
+const params = new URLSearchParams(location.search);
+if (params.get('q')) {
+  $('#q').value = params.get('q');
+  if (params.get('mode')) setMode(params.get('mode'));
+  if (params.has('ask') || params.has('search')) {
+    infoReady.then(() => run(params.has('ask')));
+  }
+}
 </script>
 </body>
 </html>

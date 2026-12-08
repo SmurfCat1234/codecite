@@ -17,3 +17,9 @@ tokio = { version = "1.54.1", features = ["full"] }
 tree-sitter = "0.27.2"
 tree-sitter-rust = "0.24.2"
 walkdir = "3.0.0"
+# Only used to pick a GPU execution provider for the ONNX models.
+ort = { version = "=2.0.0-rc.15", default-features = false, optional = true }
+
+[features]
+# Run embedding and reranking on the GPU through DirectML (Windows).
+directml = ["dep:ort", "ort/directml"]

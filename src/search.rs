@@ -61,6 +61,8 @@ pub struct Options {
     pub rerank_depth: usize,
     /// Whether PR descriptions may be returned.
     pub include_prs: bool,
+    /// Push tests, examples and benches down the ranking (see [`demote`]).
+    pub demote_tests: bool,
 }
 
 impl Default for Options {
@@ -70,6 +72,7 @@ impl Default for Options {
             reranker: Reranker::JinaTurbo,
             rerank_depth: 40,
             include_prs: true,
+            demote_tests: false,
         }
     }
 }
@@ -158,14 +161,21 @@ impl Searcher {
     pub fn dense(&mut self, query: &str, n: usize) -> Result<Vec<Hit>> {
         self.ensure_dense()?;
         let prefixed = format!("{}{}", self.opts.embed.query_prefix(), query);
-        let qv = self.embedder.as_mut().unwrap().embed(vec![prefixed], None)?;
+        let qv = self
+            .embedder
+            .as_mut()
+            .unwrap()
+            .embed(vec![prefixed], None)?;
         let qv = index::normalised(qv.into_iter().next().context("empty embedding")?);
         let (data, dims) = self.vectors.as_ref().unwrap();
         let mut scored: Vec<Hit> = data
             .chunks_exact(*dims)
             .enumerate()
             .filter(|(id, _)| self.allowed(*id))
-            .map(|(id, v)| Hit { id, score: dot(v, &qv) })
+            .map(|(id, v)| Hit {
+                id,
+                score: dot(v, &qv),
+            })
             .collect();
         let n = n.min(scored.len());
         scored.select_nth_unstable_by(n.saturating_sub(1), |a, b| b.score.total_cmp(&a.score));
@@ -184,6 +194,9 @@ impl Searcher {
                 rrf(&[a, b])
             }
         };
+        if self.opts.demote_tests {
+            hits = demote(&self.chunks, hits);
+        }
         if mode == Mode::Rerank {
             hits = self.rerank(query, hits)?;
         }
@@ -202,6 +215,7 @@ impl Searcher {
                     RerankInitOptions::new(model)
                         .with_cache_dir(self.cache.clone())
                         .with_max_length(512)
+                        .with_execution_providers(index::execution_providers())
                         .with_show_download_progress(true),
                 )
                 .context("loading reranker")?,
@@ -221,12 +235,51 @@ impl Searcher {
             .rerank(query, doc_refs, false, Some(16))?;
         let mut out: Vec<Hit> = results
             .into_iter()
-            .map(|r| Hit { id: head[r.index].id, score: r.score })
+            .map(|r| Hit {
+                id: head[r.index].id,
+                score: r.score,
+            })
             .collect();
         out.sort_by(|a, b| b.score.total_cmp(&a.score));
         out.extend(tail.iter().cloned());
         Ok(out)
     }
+}
+
+/// Test, example and benchmark code shares vocabulary with the code under
+/// test and tends to crowd out the implementation a question is about. This
+/// moves such chunks down by a fixed number of places, without touching scores
+/// (so it composes with any retriever's score scale).
+pub fn demote(chunks: &[Chunk], hits: Vec<Hit>) -> Vec<Hit> {
+    const PLACES: usize = 15;
+    let mut keyed: Vec<(usize, Hit)> = hits
+        .into_iter()
+        .enumerate()
+        .map(|(i, h)| {
+            let p = &chunks[h.id].path;
+            let aux = p.starts_with("tests/")
+                || p.contains("/tests/")
+                || p.starts_with("examples/")
+                || p.starts_with("benches/");
+            (i + if aux { PLACES } else { 0 }, h)
+        })
+        .collect();
+    keyed.sort_by_key(|(k, _)| *k);
+    keyed.into_iter().map(|(_, h)| h).collect()
+}
+
+/// Keeps at most `max` chunks per file, so the excerpts handed to a model
+/// cover several places instead of one file's neighbouring functions.
+pub fn diversify(chunks: &[Chunk], hits: &[Hit], max: usize) -> Vec<Hit> {
+    let mut count: HashMap<&str, usize> = HashMap::new();
+    hits.iter()
+        .filter(|h| {
+            let n = count.entry(chunks[h.id].path.as_str()).or_default();
+            *n += 1;
+            *n <= max
+        })
+        .cloned()
+        .collect()
 }
 
 fn dot(a: &[f32], b: &[f32]) -> f32 {
@@ -241,25 +294,49 @@ pub fn rrf(lists: &[Vec<Hit>]) -> Vec<Hit> {
             *score.entry(h.id).or_default() += 1.0 / (RRF_K + rank as f32 + 1.0);
         }
     }
-    let mut out: Vec<Hit> = score.into_iter().map(|(id, score)| Hit { id, score }).collect();
+    let mut out: Vec<Hit> = score
+        .into_iter()
+        .map(|(id, score)| Hit { id, score })
+        .collect();
     out.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.id.cmp(&b.id)));
     out
 }
 
 /// Collapses chunk hits into a ranked list of distinct file paths.
-/// PR hits stand for no file and are skipped.
-pub fn rank_files(chunks: &[Chunk], hits: &[Hit]) -> Vec<String> {
+///
+/// A code or doc hit stands for its own file. A PR hit stands for nothing
+/// unless `pr_files` is set, in which case the non-test source files that PR
+/// changed are credited at its rank: a past fix for a similar bug is a good
+/// pointer to where the next one lives.
+pub fn rank_files(chunks: &[Chunk], hits: &[Hit], pr_files: bool) -> Vec<String> {
     let mut seen = Vec::<String>::new();
+    let mut add = |p: &str| {
+        if !seen.iter().any(|s| s == p) {
+            seen.push(p.to_string());
+        }
+    };
     for h in hits {
         let c = &chunks[h.id];
-        if c.source == "pr" {
-            continue;
-        }
-        if !seen.contains(&c.path) {
-            seen.push(c.path.clone());
+        if c.source != "pr" {
+            add(&c.path);
+        } else if pr_files {
+            for f in pr_changed_files(&c.text) {
+                if f.ends_with(".rs") && !f.contains("tests/") && !f.starts_with("examples/") {
+                    add(f);
+                }
+            }
         }
     }
     seen
+}
+
+/// The "Files changed" list that [`crate::prs::to_chunk`] appends.
+fn pr_changed_files(text: &str) -> impl Iterator<Item = &str> {
+    text.split_once("\n\nFiles changed:\n")
+        .map(|(_, list)| list)
+        .unwrap_or("")
+        .lines()
+        .filter_map(|l| l.strip_prefix("- "))
 }
 
 #[cfg(test)]

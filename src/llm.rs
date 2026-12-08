@@ -6,8 +6,8 @@
 //! - `gemini:<model>`           Google Gemini (`GEMINI_API_KEY`)
 //! - `anthropic:<model>`        Anthropic Messages API (`ANTHROPIC_API_KEY`)
 //! - `cli:<command line>`       any CLI that reads a prompt on stdin and prints
-//!                              the answer, e.g. `cli:claude -p`, `cli:codex exec -`,
-//!                              `cli:gemini -p`. Uses whatever login that CLI has.
+//!   the answer, e.g. `cli:claude -p`, `cli:codex exec -`, `cli:gemini -p`.
+//!   Uses whatever login that CLI has.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -18,9 +18,19 @@ use serde_json::{Value, json};
 
 #[derive(Debug, Clone)]
 pub enum Backend {
-    OpenAiCompatible { label: String, base: String, key: Option<String>, model: String },
-    Anthropic { key: String, model: String },
-    Cli { command: String },
+    OpenAiCompatible {
+        label: String,
+        base: String,
+        key: Option<String>,
+        model: String,
+    },
+    Anthropic {
+        key: String,
+        model: String,
+    },
+    Cli {
+        command: String,
+    },
 }
 
 impl Backend {
@@ -29,7 +39,11 @@ impl Backend {
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let need = |k: &str| env(k).with_context(|| format!("{kind} backend needs ${k}"));
         let model = |default: &str| {
-            if rest.is_empty() { default.to_string() } else { rest.to_string() }
+            if rest.is_empty() {
+                default.to_string()
+            } else {
+                rest.to_string()
+            }
         };
         Ok(match kind {
             "ollama" => Backend::OpenAiCompatible {
@@ -74,13 +88,15 @@ impl Backend {
         match self {
             Backend::OpenAiCompatible { label, .. } => label.clone(),
             Backend::Anthropic { model, .. } => format!("anthropic:{model}"),
-            Backend::Cli { command } => format!("cli:{command}"),
+            Backend::Cli { command } => cli_label(command),
         }
     }
 
     pub fn complete(&self, system: &str, user: &str) -> Result<String> {
         match self {
-            Backend::OpenAiCompatible { base, key, model, .. } => {
+            Backend::OpenAiCompatible {
+                base, key, model, ..
+            } => {
                 let body = json!({
                     "model": model,
                     "temperature": 0,
@@ -89,7 +105,9 @@ impl Backend {
                         {"role": "user", "content": user},
                     ],
                 });
-                let mut req = client()?.post(format!("{base}/chat/completions")).json(&body);
+                let mut req = client()?
+                    .post(format!("{base}/chat/completions"))
+                    .json(&body);
                 if let Some(k) = key {
                     req = req.bearer_auth(k);
                 }
@@ -125,6 +143,25 @@ impl Backend {
     }
 }
 
+/// `C:\...\claude.exe -p --model sonnet ...` -> `cli:claude sonnet`.
+fn cli_label(command: &str) -> String {
+    let mut words = command.split_whitespace();
+    let exe = words.next().unwrap_or("");
+    let name = exe
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(exe)
+        .trim_end_matches(".exe")
+        .trim_end_matches(".cmd");
+    let words: Vec<&str> = words.collect();
+    let model = words
+        .windows(2)
+        .find(|w| w[0] == "--model" || w[0] == "-m")
+        .map(|w| format!(" {}", w[1]))
+        .unwrap_or_default();
+    format!("cli:{name}{model}")
+}
+
 fn client() -> Result<reqwest::blocking::Client> {
     Ok(reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(300))
@@ -132,7 +169,9 @@ fn client() -> Result<reqwest::blocking::Client> {
 }
 
 fn send(req: reqwest::blocking::RequestBuilder) -> Result<Value> {
-    let resp = req.send().context("request failed (is the server running?)")?;
+    let resp = req
+        .send()
+        .context("request failed (is the server running?)")?;
     let status = resp.status();
     let text = resp.text()?;
     if !status.is_success() {
@@ -149,9 +188,12 @@ fn text_at(v: &Value, path: &[&str]) -> Result<String> {
             Err(_) => &cur[*p],
         };
     }
-    cur.as_str()
-        .map(String::from)
-        .with_context(|| format!("unexpected response: {}", crate::prs::truncate(&v.to_string(), 600)))
+    cur.as_str().map(String::from).with_context(|| {
+        format!(
+            "unexpected response: {}",
+            crate::prs::truncate(&v.to_string(), 600)
+        )
+    })
 }
 
 fn run_cli(command: &str, prompt: &str) -> Result<String> {
@@ -165,7 +207,12 @@ fn run_cli(command: &str, prompt: &str) -> Result<String> {
         c.args(["-c", command]);
         c
     };
+    // Run from an empty directory so agentic CLIs can't read the indexed
+    // source themselves: the answer must come from the excerpts.
+    let dir = std::env::temp_dir().join("codecite-cli");
+    std::fs::create_dir_all(&dir)?;
     let mut child = cmd
+        .current_dir(&dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -193,7 +240,10 @@ mod tests {
             Backend::parse("ollama:qwen3:8b").unwrap(),
             Backend::OpenAiCompatible { ref model, .. } if model == "qwen3:8b"
         ));
-        assert!(matches!(Backend::parse("cli:claude -p").unwrap(), Backend::Cli { .. }));
+        assert!(matches!(
+            Backend::parse("cli:claude -p").unwrap(),
+            Backend::Cli { .. }
+        ));
         assert!(Backend::parse("nope").is_err());
     }
 }

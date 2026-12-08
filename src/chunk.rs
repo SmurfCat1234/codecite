@@ -62,7 +62,8 @@ fn skipped(rel: &str) -> bool {
         "cts_runner/",
         "CHANGELOG.md",
     ];
-    SKIP.iter().any(|s| rel.starts_with(s) || rel.contains(&format!("/{s}")))
+    SKIP.iter()
+        .any(|s| rel.starts_with(s) || rel.contains(&format!("/{s}")))
 }
 
 pub fn chunk_tree(root: &Path) -> Result<Vec<Chunk>> {
@@ -110,7 +111,12 @@ fn chunk_rust(parser: &mut Parser, rel: &str, src: &str, out: &mut Vec<Chunk>) {
     };
     let lines: Vec<&str> = src.lines().collect();
     let module = module_name(rel);
-    let mut ctx = RustCtx { rel, src, lines: &lines, out };
+    let mut ctx = RustCtx {
+        rel,
+        src,
+        lines: &lines,
+        out,
+    };
     ctx.walk(tree.root_node(), &module);
 }
 
@@ -122,7 +128,10 @@ fn module_name(rel: &str) -> String {
         .filter(|p| *p != "src")
         .map(|p| p.replace('-', "_"))
         .collect();
-    if matches!(parts.last().map(String::as_str), Some("mod" | "lib" | "main")) {
+    if matches!(
+        parts.last().map(String::as_str),
+        Some("mod" | "lib" | "main")
+    ) {
         parts.pop();
     }
     parts.join("::")
@@ -183,9 +192,8 @@ impl RustCtx<'_> {
                 }
                 "mod_item" => {
                     let sym = join(scope, &self.name(child));
-                    match child.child_by_field_name("body") {
-                        Some(body) => self.walk(body, &sym),
-                        None => {}
+                    if let Some(body) = child.child_by_field_name("body") {
+                        self.walk(body, &sym)
                     }
                 }
                 "struct_item" | "enum_item" | "union_item" | "type_item" | "const_item"
@@ -305,7 +313,16 @@ fn chunk_markdown(rel: &str, src: &str, out: &mut Vec<Chunk>) {
         }
     }
     if !lines.is_empty() {
-        push_windows(out, "doc", rel, &lines, start, lines.len() - 1, "section", &title);
+        push_windows(
+            out,
+            "doc",
+            rel,
+            &lines,
+            start,
+            lines.len() - 1,
+            "section",
+            &title,
+        );
     }
 }
 
@@ -315,7 +332,10 @@ mod tests {
 
     #[test]
     fn module_names() {
-        assert_eq!(module_name("wgpu-core/src/device/mod.rs"), "wgpu_core::device");
+        assert_eq!(
+            module_name("wgpu-core/src/device/mod.rs"),
+            "wgpu_core::device"
+        );
         assert_eq!(module_name("wgpu/src/lib.rs"), "wgpu");
     }
 
@@ -329,7 +349,9 @@ mod tests {
             "struct Foo;\n\nimpl Foo {{\n    /// Doc line.\n    #[inline]\n    fn small(&self) {{}}\n\n    fn big(&self) {{\n{body}    }}\n}}\n"
         );
         let mut parser = Parser::new();
-        parser.set_language(&tree_sitter_rust::LANGUAGE.into()).unwrap();
+        parser
+            .set_language(&tree_sitter_rust::LANGUAGE.into())
+            .unwrap();
         let mut out = Vec::new();
         chunk_rust(&mut parser, "a/src/lib.rs", &src, &mut out);
         let small = out.iter().find(|c| c.symbol.ends_with("small")).unwrap();

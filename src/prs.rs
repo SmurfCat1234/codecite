@@ -59,7 +59,9 @@ pub fn fetch(repo: &str, from: &str, to: &str) -> Result<Vec<PullRequest>> {
             if let Some(c) = &cursor {
                 cmd.args(["-f", &format!("cursor={c}")]);
             }
-            let output = cmd.output().context("running `gh` (is GitHub CLI installed?)")?;
+            let output = cmd
+                .output()
+                .context("running `gh` (is GitHub CLI installed?)")?;
             if !output.status.success() {
                 bail!("gh failed: {}", String::from_utf8_lossy(&output.stderr));
             }
@@ -127,7 +129,10 @@ fn month_ranges(from: &str, to: &str) -> Result<Vec<(String, String)>> {
     while (y, m) < (ty, tm) {
         let (ny, nm) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
         let last = days_in_month(y, m);
-        out.push((format!("{y:04}-{m:02}-01"), format!("{y:04}-{m:02}-{last:02}")));
+        out.push((
+            format!("{y:04}-{m:02}-01"),
+            format!("{y:04}-{m:02}-{last:02}"),
+        ));
         (y, m) = (ny, nm);
     }
     Ok(out)
@@ -199,7 +204,12 @@ pub fn truncate(s: &str, max: usize) -> &str {
 /// A PR as an indexable chunk: its description and the files it touched.
 pub fn to_chunk(pr: &PullRequest) -> crate::chunk::Chunk {
     let body = clean_markdown(&pr.body);
-    let mut text = format!("PR #{}: {}\n\n{}", pr.number, pr.title, truncate(&body, 2500));
+    let mut text = format!(
+        "PR #{}: {}\n\n{}",
+        pr.number,
+        pr.title,
+        truncate(&body, 2500)
+    );
     if !pr.files.is_empty() {
         text.push_str("\n\nFiles changed:\n");
         for f in pr.files.iter().take(30) {

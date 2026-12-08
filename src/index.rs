@@ -73,9 +73,23 @@ impl EmbedModel {
             TextInitOptions::new(self.fastembed())
                 .with_cache_dir(cache.to_path_buf())
                 .with_max_length(512)
+                .with_execution_providers(execution_providers())
                 .with_show_download_progress(true),
         )
         .with_context(|| format!("loading embedding model {}", self.slug()))
+    }
+}
+
+/// GPU execution provider when built with `--features directml`; ONNX
+/// Runtime falls back to the CPU for anything the GPU provider can't run.
+pub fn execution_providers() -> Vec<fastembed::ExecutionProviderDispatch> {
+    #[cfg(feature = "directml")]
+    {
+        vec![ort::ep::DirectML::default().build()]
+    }
+    #[cfg(not(feature = "directml"))]
+    {
+        Vec::new()
     }
 }
 
@@ -97,7 +111,15 @@ pub fn bm25_schema() -> (Schema, Bm25Fields) {
     let path = b.add_text_field("path", text.clone());
     let symbol = b.add_text_field("symbol", text.clone());
     let body = b.add_text_field("body", text);
-    (b.build(), Bm25Fields { id, path, symbol, body })
+    (
+        b.build(),
+        Bm25Fields {
+            id,
+            path,
+            symbol,
+            body,
+        },
+    )
 }
 
 /// Expands identifiers so `createRenderPipeline`, `create_render_pipeline`
@@ -223,21 +245,32 @@ pub fn load_chunks(dir: &Path) -> Result<Vec<Chunk>> {
 }
 
 pub fn load_meta(dir: &Path) -> Result<Meta> {
-    Ok(serde_json::from_str(&std::fs::read_to_string(dir.join("meta.json"))?)?)
+    Ok(serde_json::from_str(&std::fs::read_to_string(
+        dir.join("meta.json"),
+    )?)?)
 }
 
 /// Loads vectors as one flat buffer; returns (data, dims).
 pub fn load_vectors(dir: &Path, model: EmbedModel, rows: usize) -> Result<(Vec<f32>, usize)> {
     let path = vectors_path(dir, model);
     let bytes = std::fs::read(&path).with_context(|| {
-        format!("no vectors at {} (run `codecite embed --model {}`)", path.display(), model.slug())
+        format!(
+            "no vectors at {} (run `codecite embed --model {}`)",
+            path.display(),
+            model.slug()
+        )
     })?;
     let floats: Vec<f32> = bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect();
-    if rows == 0 || floats.len() % rows != 0 {
-        bail!("{} does not match the chunk count; re-run embed", path.display());
+    if rows == 0 || !floats.len().is_multiple_of(rows) {
+        bail!(
+            "{} does not match the chunk count; re-run embed",
+            path.display()
+        );
     }
     let dims = floats.len() / rows;
     Ok((floats, dims))
@@ -255,9 +288,15 @@ mod tests {
 
     #[test]
     fn identifiers_split() {
-        assert_eq!(split_identifier("createRenderPipeline"), ["create", "render", "pipeline"]);
+        assert_eq!(
+            split_identifier("createRenderPipeline"),
+            ["create", "render", "pipeline"]
+        );
         assert_eq!(split_identifier("HTTPServer"), ["http", "server"]);
-        assert_eq!(split_identifier("bind_group_layout"), ["bind", "group", "layout"]);
+        assert_eq!(
+            split_identifier("bind_group_layout"),
+            ["bind", "group", "layout"]
+        );
         assert_eq!(split_identifier("Vec3"), ["vec3"]);
         assert!(code_terms("fn create_buffer(").contains("createbuffer create buffer"));
     }

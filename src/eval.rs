@@ -79,7 +79,11 @@ pub fn candidates(prs: &[PullRequest], src_root: &Path, after: &str) -> Vec<Ques
             continue;
         }
         let body = prs::clean_markdown(&issue.body);
-        let question = format!("{}\n\n{}", issue.title.trim(), prs::truncate(&body, 1200).trim());
+        let question = format!(
+            "{}\n\n{}",
+            issue.title.trim(),
+            prs::truncate(&body, 1200).trim()
+        );
         let pr_body = prs::clean_markdown(&pr.body);
         out.push(Question {
             id: format!("issue-{}", issue.number),
@@ -163,6 +167,7 @@ pub fn retrieval(
     s: &mut Searcher,
     qs: &[Question],
     modes: &[Mode],
+    pr_files: bool,
     out_dir: &Path,
 ) -> Result<String> {
     std::fs::create_dir_all(out_dir)?;
@@ -172,8 +177,11 @@ pub fn retrieval(
         for (i, q) in qs.iter().enumerate() {
             eprint!("\r{:>14}: {}/{}   ", mode.name(), i + 1, qs.len());
             let hits = s.search(&q.question, mode, 60)?;
-            let files = search::rank_files(&s.chunks, &hits);
-            let first = files.iter().position(|f| q.gold_files.contains(f)).map(|p| p + 1);
+            let files = search::rank_files(&s.chunks, &hits, pr_files);
+            let first = files
+                .iter()
+                .position(|f| q.gold_files.contains(f))
+                .map(|p| p + 1);
             let top10: Vec<&String> = files.iter().take(10).collect();
             let found = q.gold_files.iter().filter(|g| top10.contains(g)).count();
             rows.push(RetrievalRow {
@@ -200,7 +208,11 @@ pub fn retrieval(
         "File-level retrieval over {} questions (Hit@k: a gold file is among the top k distinct files).\n\n",
         qs.len()
     );
-    for (title, filter) in [("All questions", None), ("Bug reports (issue)", Some("issue")), ("Lookups", Some("lookup"))] {
+    for (title, filter) in [
+        ("All questions", None),
+        ("Bug reports (issue)", Some("issue")),
+        ("Lookups", Some("lookup")),
+    ] {
         let mut aggs: Vec<(String, Agg)> = Vec::new();
         for &mode in modes {
             let mut a = Agg::default();
@@ -278,12 +290,18 @@ pub fn answers(
     let slug: String = backend
         .label()
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let mut rows = Vec::new();
     for (i, q) in qs.iter().enumerate() {
         eprint!("\ranswering {}/{}   ", i + 1, qs.len());
-        let hits = s.search(&q.question, mode, 20)?;
+        let hits = crate::answer::context_hits(s, &q.question, mode)?;
         let ans = match crate::answer::answer(backend, &s.meta, &s.chunks, &hits, &q.question) {
             Ok(a) => a,
             Err(e) => {
@@ -292,7 +310,10 @@ pub fn answers(
             }
         };
         let path_of = |loc: &str| loc.split(':').next().unwrap_or("").to_string();
-        let gold_in_context = ans.sources.iter().any(|src| q.gold_files.contains(&path_of(&src.location)));
+        let gold_in_context = ans
+            .sources
+            .iter()
+            .any(|src| q.gold_files.contains(&path_of(&src.location)));
         let cited_gold = ans
             .sources
             .iter()
@@ -331,8 +352,9 @@ pub fn answers(
     }
     eprintln!();
 
-    let mut f =
-        std::io::BufWriter::new(std::fs::File::create(out_dir.join(format!("answers-{slug}.jsonl")))?);
+    let mut f = std::io::BufWriter::new(std::fs::File::create(
+        out_dir.join(format!("answers-{slug}.jsonl")),
+    )?);
     for r in &rows {
         serde_json::to_writer(&mut f, r)?;
         writeln!(f)?;
@@ -351,8 +373,14 @@ pub fn answers(
         mode.name(),
         rows.len()
     );
-    md.push_str(&format!("| Gold file in context (retrieval ceiling) | {} |\n", pct(rows.iter().filter(|r| r.gold_in_context).count())));
-    md.push_str(&format!("| Cited a gold file | {} |\n", pct(rows.iter().filter(|r| r.cited_gold).count())));
+    md.push_str(&format!(
+        "| Gold file in context (retrieval ceiling) | {} |\n",
+        pct(rows.iter().filter(|r| r.gold_in_context).count())
+    ));
+    md.push_str(&format!(
+        "| Cited a gold file | {} |\n",
+        pct(rows.iter().filter(|r| r.cited_gold).count())
+    ));
     md.push_str(&format!(
         "| Answers with an invalid citation | {} |\n",
         pct(rows.iter().filter(|r| r.invalid_citations > 0).count())
@@ -389,7 +417,10 @@ mod tests {
 
     #[test]
     fn grade_from_chatty_output() {
-        let g = parse_grade("Sure!\n```json\n{\"score\": 2, \"abstained\": false, \"reason\": \"ok\"}\n```").unwrap();
+        let g = parse_grade(
+            "Sure!\n```json\n{\"score\": 2, \"abstained\": false, \"reason\": \"ok\"}\n```",
+        )
+        .unwrap();
         assert_eq!(g.score, 2);
     }
 }

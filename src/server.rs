@@ -76,7 +76,11 @@ struct ApiError(anyhow::Error);
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{:#}", self.0)}))).into_response()
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": format!("{:#}", self.0)})),
+        )
+            .into_response()
     }
 }
 
@@ -93,7 +97,10 @@ async fn info(State(app): State<Arc<App>>) -> Json<serde_json::Value> {
         "repo": s.meta.repo,
         "commit": s.meta.commit,
         "chunks": s.chunks.len(),
-        "backends": app.backends,
+        "backends": app.backends.iter().map(|spec| json!({
+            "spec": spec,
+            "label": crate::llm::Backend::parse(spec).map(|b| b.label()).unwrap_or_else(|_| spec.clone()),
+        })).collect::<Vec<_>>(),
         "mode": app.default_mode,
     }))
 }
@@ -119,7 +126,9 @@ async fn ask(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let spec = match q.backend {
         Some(b) if app.backends.contains(&b) => b,
-        Some(b) => return Err(anyhow::anyhow!("backend `{b}` is not enabled on this server").into()),
+        Some(b) => {
+            return Err(anyhow::anyhow!("backend `{b}` is not enabled on this server").into());
+        }
         None => app.backends[0].clone(),
     };
     let backend = crate::llm::Backend::parse(&spec)?;
@@ -128,10 +137,14 @@ async fn ask(
         let (meta, chunks, hits, views_) = {
             let mut s = app.searcher.lock().unwrap();
             let mode = q.mode.unwrap_or(app.default_mode);
-            let hits = s.search(&q.q, mode, answer::CONTEXT_CHUNKS)?;
+            let hits = answer::context_hits(&mut s, &q.q, mode)?;
             let picked: Vec<_> = hits.iter().map(|h| s.chunks[h.id].clone()).collect();
-            let local: Vec<Hit> =
-                (0..picked.len()).map(|i| Hit { id: i, score: hits[i].score }).collect();
+            let local: Vec<Hit> = (0..picked.len())
+                .map(|i| Hit {
+                    id: i,
+                    score: hits[i].score,
+                })
+                .collect();
             (s.meta.clone(), picked, local, views(&s, &hits))
         };
         let a: Answer = answer::answer(&backend, &meta, &chunks, &hits, &q.q)?;
@@ -142,7 +155,11 @@ async fn ask(
 }
 
 pub fn run(searcher: Searcher, default_mode: Mode, backends: Vec<String>, port: u16) -> Result<()> {
-    let app = Arc::new(App { searcher: Mutex::new(searcher), default_mode, backends });
+    let app = Arc::new(App {
+        searcher: Mutex::new(searcher),
+        default_mode,
+        backends,
+    });
     let router = Router::new()
         .route("/", get(|| async { Html(PAGE) }))
         .route("/api/info", get(info))
