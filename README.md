@@ -62,6 +62,12 @@ git clone --depth 1 --branch v30.0.0 https://github.com/gfx-rs/wgpu data/wgpu-v3
 ./target/release/codecite serve --backend ollama:qwen2.5-coder:14b --backend gemini:gemini-2.5-flash
 ```
 
+API keys are read from environment variables only. They are never written to the index, the results or any log, and the web UI never sees them. Set them in your own shell, for example in PowerShell:
+
+```powershell
+$env:GEMINI_API_KEY = "<your key>"
+```
+
 Backends: `ollama:<model>`, `openai:<model>` (`OPENAI_BASE_URL`, `OPENAI_API_KEY`), `gemini:<model>` (`GEMINI_API_KEY`), `anthropic:<model>` (`ANTHROPIC_API_KEY`), or `cli:<command>` for any CLI that reads a prompt on stdin, e.g. `cli:claude -p`. The web UI binds to `127.0.0.1` and only offers the backends given on the command line.
 
 ## Evaluation
@@ -70,7 +76,7 @@ Backends: `ollama:<model>`, `openai:<model>` (`OPENAI_BASE_URL`, `OPENAI_API_KEY
 
 The index is a snapshot: wgpu at tag `v30.0.0` (2026-07-01), plus the 2,094 PRs merged before it. The questions come from after it:
 
-- **86 bug reports.** I took every PR merged between the snapshot and 2026-12-08 that closes an issue and changes one to four non-test source files that already existed at the snapshot. The question is the issue as its reporter wrote it (title and the first 1,200 characters of the body): stack traces, driver names, half-guesses and all. The gold answer is the set of source files the fixing PR changed. The fix is newer than the index, so neither the PR nor the fixed code can leak in. Two candidates were dropped by hand, with reasons in the commit history (a tracking issue the PR only partly addressed, and an issue whose PR only touched feature reporting).
+- **86 bug reports.** I took every PR merged between the snapshot and 2026-12-08 that closes an issue and changes one to four non-test source files that already existed at the snapshot. The question is the issue as its reporter wrote it (title and the first 1,200 characters of the body): stack traces, driver names, half-guesses and all. The gold answer is the set of source files the fixing PR changed. The fix is newer than the index, so neither the PR nor the fixed code can leak in. Two candidates were dropped by hand: issue-6826, a tracking issue that its PR only partly addressed, and issue-8872, where naga already supported the feature and the PR only changed how it is reported. The full candidate pool is in [eval/candidates.jsonl](eval/candidates.jsonl).
 - **15 lookups.** Hand-written "where is X done?" questions, phrased the way a newcomer would ask them, with gold files checked by reading the code ([eval/lookup.jsonl](eval/lookup.jsonl)).
 
 Retrieval is scored at file level: chunks are collapsed into a ranked list of distinct files. Hit@k means a gold file is in the top k files. Recall@10 is the share of gold files in the top 10, and MRR is the mean reciprocal rank of the first gold file.

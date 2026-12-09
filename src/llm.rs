@@ -16,7 +16,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum Backend {
     OpenAiCompatible {
         label: String,
@@ -31,6 +31,33 @@ pub enum Backend {
     Cli {
         command: String,
     },
+}
+
+/// Written by hand so an API key can never reach a log through `{:?}`.
+impl std::fmt::Debug for Backend {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let redacted = |k: &Option<String>| k.as_ref().map(|_| "***");
+        match self {
+            Backend::OpenAiCompatible {
+                label,
+                base,
+                key,
+                model,
+            } => f
+                .debug_struct("OpenAiCompatible")
+                .field("label", label)
+                .field("base", base)
+                .field("key", &redacted(key))
+                .field("model", model)
+                .finish(),
+            Backend::Anthropic { model, .. } => f
+                .debug_struct("Anthropic")
+                .field("key", &"***")
+                .field("model", model)
+                .finish(),
+            Backend::Cli { command } => f.debug_struct("Cli").field("command", command).finish(),
+        }
+    }
 }
 
 impl Backend {
@@ -245,5 +272,26 @@ mod tests {
             Backend::Cli { .. }
         ));
         assert!(Backend::parse("nope").is_err());
+    }
+
+    #[test]
+    fn debug_never_shows_keys() {
+        let secret = "sk-test-0123456789abcdef";
+        let backends = [
+            Backend::OpenAiCompatible {
+                label: "openai:x".into(),
+                base: "https://example.invalid/v1".into(),
+                key: Some(secret.into()),
+                model: "x".into(),
+            },
+            Backend::Anthropic {
+                key: secret.into(),
+                model: "y".into(),
+            },
+        ];
+        for b in backends {
+            let shown = format!("{b:?} {b:#?} {}", b.label());
+            assert!(!shown.contains(secret), "key leaked: {shown}");
+        }
     }
 }

@@ -4,184 +4,195 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>codecite</title>
+<meta name="claude:search" content="A local code question-answering page. You type a question about a codebase, and it shows a short answer with numbered citations beside the cited source excerpts, each with file path, line numbers and highlighted code. Looks like an annotated newspaper page next to a stack of dark code listings. Also called code search, RAG assistant.">
 <style>
-  :root {
-    --bg: #f6f7f9; --panel: #ffffff; --ink: #14171c; --muted: #5d6673; --faint: #8a93a0;
-    --line: #e3e6eb; --accent: #3a5bd9; --accent-ink: #ffffff; --accent-soft: #e8edfd;
-    --code-bg: #f8f9fb; --kw: #a3307c; --str: #2f7a3c; --com: #8a93a0; --num: #b2561b; --ty: #2d62b8;
-    --warn: #9a5b00; --warn-bg: #fff4e0; --pr: #7a3fc7; --doc: #0f7d78;
-    --shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.06);
-    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
-    --sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0f1115; --panel: #171a20; --ink: #e7eaf0; --muted: #a0a8b5; --faint: #6c7584;
-      --line: #262b34; --accent: #7f9cff; --accent-ink: #0f1115; --accent-soft: #1d2540;
-      --code-bg: #12151a; --kw: #e283c4; --str: #8fd19e; --com: #6c7584; --num: #f0a36c; --ty: #8ab4ff;
-      --warn: #ffcf7a; --warn-bg: #2d2410; --pr: #b993f5; --doc: #5fd0c9;
-      --shadow: none;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); }
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  code, pre { font-family: var(--mono); font-size: 12.5px; }
-
-  header { border-bottom: 1px solid var(--line); background: var(--panel); }
-  .bar { max-width: 1320px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 14px; }
-  .logo { font-weight: 700; letter-spacing: -.02em; font-size: 18px; display: flex; align-items: center; gap: 8px; }
-  .logo .mark { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: var(--accent-ink);
-    display: grid; place-items: center; font: 700 12px var(--mono); }
-  .corpus { color: var(--muted); font-size: 13px; }
-  .corpus code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
-  .spacer { flex: 1; }
-
-  main { max-width: 1320px; margin: 0 auto; padding: 28px 24px 60px; }
-  .ask { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 16px; }
-  .ask textarea { width: 100%; resize: vertical; min-height: 56px; border: 0; outline: 0; background: transparent;
-    color: var(--ink); font: 16px/1.5 var(--sans); }
-  .ask textarea::placeholder { color: var(--faint); }
-  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
-  .seg button { border: 0; background: transparent; color: var(--muted); padding: 6px 11px; font: 500 13px var(--sans); cursor: pointer; }
-  .seg button + button { border-left: 1px solid var(--line); }
-  .seg button.on { background: var(--accent-soft); color: var(--accent); }
-  select { border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink);
-    padding: 6px 10px; font: 13px var(--sans); }
-  .btn { border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink);
-    padding: 7px 14px; font: 600 13px var(--sans); cursor: pointer; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-  .btn:disabled { opacity: .55; cursor: default; }
-  .kbd { color: var(--faint); font-size: 12px; }
-  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 2px 0; }
-  .chip { border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 999px;
-    padding: 4px 11px; font-size: 13px; cursor: pointer; }
-  .chip:hover { color: var(--ink); border-color: var(--faint); }
-
-  .grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 22px; margin-top: 24px; }
-  @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
-  .col h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); margin: 0 0 10px; font-weight: 600; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
-  .answer { padding: 18px 20px; position: sticky; top: 16px; }
-  .answer p { margin: 0 0 10px; }
-  .answer ul { margin: 6px 0 10px; padding-left: 20px; }
-  .answer code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
-  .cite { display: inline-grid; place-items: center; min-width: 20px; height: 18px; padding: 0 5px; margin: 0 1px;
-    border-radius: 5px; background: var(--accent-soft); color: var(--accent); font: 600 11px var(--mono);
-    cursor: pointer; vertical-align: 1px; }
-  .cite.bad { background: var(--warn-bg); color: var(--warn); cursor: help; }
-  .meta { display: flex; gap: 12px; color: var(--faint); font-size: 12px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
-  .warn { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 12px; }
-  .empty { color: var(--faint); padding: 28px 20px; text-align: center; }
-  .err { color: #c2412d; white-space: pre-wrap; font-family: var(--mono); font-size: 12.5px; }
-
-  .src { margin-bottom: 12px; overflow: hidden; transition: border-color .2s, box-shadow .2s; }
-  .src.flash { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  .src.dim { opacity: .62; }
-  .src-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; user-select: none; }
-  .num { font: 600 12px var(--mono); color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 1px 7px; }
-  .loc { font: 500 13px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sym { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tag { font: 600 10.5px var(--sans); text-transform: uppercase; letter-spacing: .05em; border-radius: 5px; padding: 1px 6px;
-    border: 1px solid currentColor; color: var(--faint); flex: none; }
-  .tag.pr { color: var(--pr); } .tag.doc { color: var(--doc); }
-  .score { margin-left: auto; color: var(--faint); font: 12px var(--mono); flex: none; }
-  .src-body { border-top: 1px solid var(--line); background: var(--code-bg); max-height: 420px; overflow: auto; }
-  .src-body pre { margin: 0; padding: 10px 0; }
-  .ln { display: inline-block; width: 52px; padding-right: 12px; text-align: right; color: var(--faint); user-select: none; }
-  .row { padding-right: 14px; white-space: pre; }
-  .prose { padding: 12px 16px; white-space: pre-wrap; font: 13px/1.55 var(--sans); }
-  .k { color: var(--kw); } .s { color: var(--str); } .c { color: var(--com); font-style: italic; } .n { color: var(--num); } .t { color: var(--ty); }
-  .open-link { font-size: 12px; flex: none; }
-  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent);
-    border-radius: 50%; animation: s .8s linear infinite; vertical-align: -2px; margin-right: 8px; }
-  @keyframes s { to { transform: rotate(360deg); } }
+/* VOICE work: a precise reference tool
+   IDEA an annotated report: the answer is the article, footnote numbers point at exhibits (code listings)
+   PICTURE the answer with live footnotes beside the stack of cited listings, drawn as real editor panels
+   COLOUR white ground, ink #121212, red #e3120b for citations and the primary action, slate #2e6f8e for structure, pale #e3ecf0 panels; night #10191e
+   TYPE serif display (Source Serif / Georgia) for the question and headings, system sans for text, mono for code
+   LAYOUT laptop: question across the top, answer column left, listings right; 720px and phone: question, answer, listings stacked */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e9eef1);--muted:light-dark(#5b6670,#9aa8b2);
+--rule:light-dark(#d9e0e5,#24323a);--panel:light-dark(#e3ecf0,#16232a);--red:light-dark(#e3120b,#ff5a4f);
+--slate:light-dark(#2e6f8e,#7fb8d4);--field:light-dark(#ffffff,#0c1418);--soft:light-dark(#fdecea,#3a1715);
+--code-bg:#0f1a20;--code-ink:#dbe4ea;--code-mute:#5f7380;--kw:#ff7b72;--str:#a5d6a7;--num:#f2b36b;--ty:#7fc4e8;--com:#6f8794;
+--serif:"Source Serif 4","Iowan Old Style","Charter",Georgia,serif;--sans:Inter,"Segoe UI",system-ui,-apple-system,sans-serif;
+--mono:"JetBrains Mono","Cascadia Code",ui-monospace,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip}
+a{color:var(--slate)}
+button,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+header{border-bottom:1px solid var(--rule)}
+.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding-block:12px}
+.tab{background:var(--red);color:#fff;font:700 15px/1 var(--sans);padding:8px 10px 7px;letter-spacing:-.01em}
+.meta{color:var(--muted);font-size:14px;display:flex;gap:6px 14px;flex-wrap:wrap}
+.meta b{color:var(--ink);font-weight:600}
+.meta code{font:13px var(--mono)}
+.top .gh{margin-left:auto;font-size:14px;text-decoration:none}
+.ask{padding-block:28px 20px;border-bottom:1px solid var(--rule)}
+.ask label{display:block;font:600 15px var(--sans);color:var(--muted);margin-bottom:8px}
+#q{display:block;width:100%;border:0;border-bottom:2px solid var(--ink);background:transparent;resize:none;outline:0;
+font:600 clamp(24px,3.2vw,36px)/1.2 var(--serif);letter-spacing:-.015em;padding:0 0 10px;min-height:1.4em;field-sizing:content}
+#q::placeholder{color:color-mix(in srgb,var(--muted) 70%,transparent)}
+#q:focus{border-bottom-color:var(--red)}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:16px}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--field)}
+.seg button{border:0;background:transparent;color:var(--muted);padding:9px 13px;font-size:14px;cursor:pointer;min-height:40px}
+.seg button+button{border-left:1px solid var(--rule)}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+select{border:1px solid var(--rule);border-radius:6px;background:var(--field);padding:9px 10px;font-size:14px;min-height:40px}
+.spacer{flex:1}
+.hint{color:var(--muted);font-size:13px}
+.hint kbd{font:12px var(--mono);border:1px solid var(--rule);border-radius:4px;padding:1px 5px}
+.btn{border:1px solid var(--ink);background:transparent;border-radius:6px;padding:9px 16px;font-weight:600;font-size:14px;cursor:pointer;min-height:40px}
+.btn:hover{background:var(--panel)}
+.btn.go{background:var(--red);border-color:var(--red);color:#fff}
+.btn.go:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn:focus-visible,.seg button:focus-visible,select:focus-visible{outline:2px solid var(--slate);outline-offset:2px}
+.examples{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.ex{border:0;background:var(--panel);border-radius:999px;padding:6px 12px;font-size:14px;cursor:pointer;text-align:left}
+.ex:hover{background:color-mix(in srgb,var(--panel) 70%,var(--slate))}
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:32px;padding-block:28px 64px}
+.grid>section{min-width:0}
+h2{font:600 22px/1.2 var(--serif);letter-spacing:-.01em;margin:0 0 14px;display:flex;align-items:baseline;gap:10px}
+h2 small{font:14px var(--sans);color:var(--muted)}
+.answer{position:sticky;top:16px}
+.answer .body p{margin:0 0 12px}
+.answer .body ul{margin:4px 0 12px;padding-left:20px}
+.answer .body li{margin-bottom:6px}
+.answer .body code{font:13.5px var(--mono);background:var(--panel);border-radius:4px;padding:1px 5px;overflow-wrap:anywhere}
+.fn{display:inline-block;min-width:20px;padding:0 5px;margin:0 1px;border-radius:4px;background:var(--red);color:#fff;
+font:700 11.5px/18px var(--sans);text-align:center;vertical-align:2px;cursor:pointer;border:0}
+.fn:hover{filter:brightness(1.1)}
+.fn.bad{background:transparent;color:var(--red);outline:1px dashed var(--red);cursor:help}
+.note{background:var(--soft);border-radius:6px;padding:10px 12px;font-size:14px;margin-bottom:14px}
+.foot{display:flex;flex-wrap:wrap;gap:6px 16px;border-top:1px solid var(--rule);margin-top:16px;padding-top:10px;color:var(--muted);font-size:13px}
+.foot button{border:0;background:none;color:var(--slate);cursor:pointer;padding:0;font-size:13px}
+.err{color:var(--red);font:13.5px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.intro p{margin:0 0 12px;max-width:60ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:8px;overflow:hidden;margin:18px 0 10px}
+.figs div{background:var(--bg);padding:12px 14px}
+.figs b{display:block;font:600 30px/1.1 var(--serif);letter-spacing:-.02em}
+.figs span{font-size:13px;color:var(--muted)}
+.small{font-size:13px;color:var(--muted)}
+.skel{height:14px;border-radius:4px;background:linear-gradient(90deg,var(--panel),color-mix(in srgb,var(--panel) 50%,var(--bg)),var(--panel));background-size:200% 100%;animation:sh 1.2s linear infinite;margin-bottom:10px}
+@keyframes sh{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.skel{animation:none}}
+.src{border:1px solid var(--rule);border-radius:8px;margin-bottom:14px;overflow:hidden;background:var(--bg);transition:box-shadow .25s,border-color .25s}
+.src.flash{border-color:var(--red);box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 25%,transparent)}
+.src.quiet .head{opacity:.7}
+.head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;cursor:pointer}
+.num{font:700 13px/26px var(--sans);min-width:26px;text-align:center;border-radius:5px;background:var(--panel);color:var(--ink)}
+.src.cited .num{background:var(--red);color:#fff}
+.path{font:13.5px var(--mono);overflow-wrap:anywhere}
+.path .dir{color:var(--muted)}
+.path .file{font-weight:700}
+.path .ln{color:var(--slate)}
+.sym{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.right{display:flex;gap:10px;align-items:center;font-size:13px;white-space:nowrap}
+.kind{border-radius:4px;padding:1px 6px;font-size:12px;font-weight:600;background:var(--panel);color:var(--slate)}
+.kind.pr{color:var(--red);background:var(--soft)}
+.code{background:var(--code-bg);color:var(--code-ink);overflow-x:auto;max-height:440px;overflow-y:auto}
+.code pre{margin:0;padding:12px 0;font:12.5px/1.6 var(--mono)}
+.code .r{display:block;padding-right:16px;white-space:pre}
+.code .n{display:inline-block;width:56px;padding-right:14px;text-align:right;color:var(--code-mute);user-select:none}
+.prose{padding:14px 16px;white-space:pre-wrap;font-size:14px;background:var(--panel);overflow-wrap:anywhere}
+.k{color:var(--kw)}.s{color:var(--str)}.c{color:var(--com);font-style:italic}.d{color:var(--num)}.t{color:var(--ty)}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.answer{position:static}.hint{display:none}}
+@media(max-width:600px){.controls .spacer{display:none}.btn.go{flex:1}.right .score{display:none}}
 </style>
 </head>
 <body>
 <header>
-  <div class="bar">
-    <div class="logo"><span class="mark">cc</span>codecite</div>
-    <div class="corpus" id="corpus">loading index…</div>
-    <div class="spacer"></div>
-    <a class="corpus" href="https://github.com/" id="repo-link" target="_blank" rel="noopener"></a>
+  <div class="wrap top">
+    <span class="tab">codecite</span>
+    <div class="meta" id="meta">Loading index…</div>
+    <a class="gh" id="gh" href="https://github.com/" target="_blank" rel="noopener">Source on GitHub ↗</a>
   </div>
 </header>
 <main>
-  <section class="ask card">
-    <textarea id="q" rows="2" placeholder="Ask about the codebase — e.g. “where are bind group layouts deduplicated?”"></textarea>
+  <div class="ask"><div class="wrap">
+    <label for="q">Ask about the code</label>
+    <textarea id="q" rows="1" placeholder="Where are bind group layouts deduplicated?"></textarea>
     <div class="controls">
-      <div class="seg" id="modes">
-        <button data-mode="bm25">BM25</button><button data-mode="dense">Dense</button><button data-mode="hybrid">Hybrid</button><button data-mode="rerank">Hybrid + rerank</button>
+      <div class="seg" role="group" aria-label="Retrieval mode" id="modes">
+        <button data-mode="bm25">Keyword</button><button data-mode="dense">Semantic</button><button data-mode="hybrid">Hybrid</button><button data-mode="rerank">Hybrid + rerank</button>
       </div>
-      <select id="backend" title="Answer model"></select>
-      <div class="spacer"></div>
-      <span class="kbd">Ctrl+Enter to ask</span>
+      <select id="backend" aria-label="Answer model"></select>
+      <span class="spacer"></span>
+      <span class="hint"><kbd>/</kbd> to focus · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to ask</span>
       <button class="btn" id="search-btn">Search only</button>
-      <button class="btn primary" id="ask-btn">Ask</button>
+      <button class="btn go" id="ask-btn">Ask</button>
     </div>
-  </section>
-  <div class="examples" id="examples"></div>
+    <div class="examples" id="examples"></div>
+  </div></div>
 
-  <div class="grid">
-    <div class="col">
-      <h2>Answer</h2>
-      <div class="card answer" id="answer"><div class="empty">Answers cite the excerpts on the right as <span class="cite">1</span>. Click one to jump to the code.</div></div>
-    </div>
-    <div class="col">
-      <h2 id="sources-title">Sources</h2>
+  <div class="wrap grid">
+    <section class="answer" aria-live="polite">
+      <h2 id="answer-title">Answer</h2>
+      <div id="answer">
+        <div class="intro">
+          <p>Answers are written only from the excerpts on the right, and every claim points at one of them with a red number. Click a number to jump to its code.</p>
+          <p class="small">How well that works, measured on real wgpu bug reports filed after this snapshot:</p>
+          <div class="figs">
+            <div><b>70%</b><span>fixed file in top 5</span></div>
+            <div><b>75%</b><span>fixed file in top 10</span></div>
+            <div><b>0</b><span>invented citations in 100 answers</span></div>
+          </div>
+          <p class="small">Details and the questions it gets wrong are in the project README.</p>
+        </div>
+      </div>
+    </section>
+    <section>
+      <h2 id="sources-title">Sources <small>retrieved excerpts</small></h2>
       <div id="sources"></div>
-    </div>
+    </section>
   </div>
 </main>
 <script>
+{
 const $ = s => document.querySelector(s);
-const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let mode = 'rerank', busy = false;
-
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const EXAMPLES = [
+  'How does queue.write_buffer get data onto the GPU?',
   'Where are bind group layouts deduplicated?',
-  'How does wgpu-core decide when a buffer can be destroyed?',
   'Which code translates WGSL into SPIR-V?',
-  'Where is the Vulkan surface swapchain recreated after resize?',
+  'How does wgpu-core decide when a destroyed buffer can be freed?',
 ];
+let mode = 'hybrid', busy = false;
 
 function setMode(m) {
   mode = m;
-  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  document.querySelectorAll('#modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
 }
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
-
-for (const e of EXAMPLES) {
-  const c = document.createElement('button');
-  c.className = 'chip'; c.textContent = e;
-  c.onclick = () => { $('#q').value = e; run(true); };
-  $('#examples').appendChild(c);
-}
+$('#examples').innerHTML = EXAMPLES.map(e => `<button class="ex">${esc(e)}</button>`).join('');
+document.querySelectorAll('.ex').forEach(b => b.onclick = () => { $('#q').value = b.textContent; run(true); });
 
 const infoReady = fetch('/api/info').then(r => r.json()).then(info => {
-  $('#corpus').innerHTML = `<code>${esc(info.repo)}</code> · ${esc(info.corpus)} · <code>${esc(info.commit.slice(0, 9))}</code> · ${info.chunks.toLocaleString()} chunks`;
-  $('#repo-link').textContent = 'GitHub ↗';
-  $('#repo-link').href = `https://github.com/${info.repo}/tree/${info.commit}`;
+  $('#meta').innerHTML = `<b>${esc(info.repo)}</b><span>${esc(info.corpus)}</span><code>${esc(info.commit.slice(0, 9))}</code><span>${Number(info.chunks).toLocaleString()} chunks</span>`;
+  $('#gh').href = `https://github.com/${encodeURI(info.repo)}/tree/${encodeURIComponent(info.commit)}`;
   if (!new URLSearchParams(location.search).get('mode')) setMode(info.mode || 'hybrid');
-  for (const b of info.backends) {
-    const o = document.createElement('option'); o.value = b.spec; o.textContent = b.label; $('#backend').appendChild(o);
-  }
-});
+  $('#backend').innerHTML = info.backends.map(b => `<option value="${esc(b.spec)}">${esc(b.label)}</option>`).join('');
+}).catch(() => { $('#meta').textContent = 'Could not reach the codecite server.'; });
 
-// Small Rust highlighter: comments, strings, keywords, numbers, types.
 const KW = new Set('as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while'.split(' '));
 function highlight(line) {
   const re = /(\/\/.*$)|("(?:[^"\\]|\\.)*")|('(?:[^'\\]|\\.)')|\b(\d[\d_]*(?:\.\d+)?(?:[iuf](?:8|16|32|64|128|size))?)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b/g;
   let out = '', last = 0, m;
   while ((m = re.exec(line))) {
+    const t = m[0];
     out += esc(line.slice(last, m.index));
-    const [t] = m;
     if (m[1]) out += `<span class="c">${esc(t)}</span>`;
     else if (m[2] || m[3]) out += `<span class="s">${esc(t)}</span>`;
-    else if (m[4]) out += `<span class="n">${esc(t)}</span>`;
+    else if (m[4]) out += `<span class="d">${esc(t)}</span>`;
     else if (KW.has(t)) out += `<span class="k">${t}</span>`;
     else if (/^[A-Z]/.test(t)) out += `<span class="t">${t}</span>`;
     else out += esc(t);
@@ -190,58 +201,62 @@ function highlight(line) {
   return out + esc(line.slice(last));
 }
 
-function codeView(h) {
-  if (h.source === 'pr' || !h.path.endsWith('.rs')) {
-    return `<div class="prose">${esc(h.text)}</div>`;
-  }
-  const rows = h.text.split('\n').map((l, i) =>
-    `<div class="row"><span class="ln">${h.start + i}</span>${highlight(l)}</div>`).join('');
-  return `<pre>${rows}</pre>`;
+function pathHtml(h) {
+  if (h.source === 'pr') return `<span class="file">${esc(h.path)}</span>`;
+  const i = h.path.lastIndexOf('/');
+  return `<span class="dir">${esc(h.path.slice(0, i + 1))}</span><span class="file">${esc(h.path.slice(i + 1))}</span><span class="ln">:${h.start}–${h.end}</span>`;
+}
+
+function body(h) {
+  if (h.source === 'pr' || !h.path.endsWith('.rs')) return `<div class="prose">${esc(h.text)}</div>`;
+  const rows = h.text.split('\n').map((l, i) => `<span class="r"><span class="n">${h.start + i}</span>${highlight(l)}</span>`).join('');
+  return `<div class="code"><pre>${rows}</pre></div>`;
 }
 
 function renderSources(hits, cited) {
-  const box = $('#sources');
-  box.innerHTML = '';
-  $('#sources-title').textContent = `Sources (${hits.length})`;
-  hits.forEach((h, i) => {
-    const el = document.createElement('div');
-    el.className = 'card src' + (cited && !cited.has(h.n) ? ' dim' : '');
-    el.id = `src-${h.n}`;
-    const tag = h.source === 'pr' ? '<span class="tag pr">PR</span>' : h.source === 'doc' ? '<span class="tag doc">doc</span>' : '';
-    el.innerHTML = `
-      <div class="src-head">
-        <span class="num">${h.n}</span>${tag}
-        <div style="min-width:0"><div class="loc">${esc(h.location)}</div><div class="sym">${esc(h.symbol)}</div></div>
-        <span class="score">${h.score.toFixed(3)}</span>
-        <a class="open-link" href="${h.url}" target="_blank" rel="noopener" onclick="event.stopPropagation()">open ↗</a>
+  $('#sources-title').innerHTML = `Sources <small>${hits.length} excerpts${cited ? `, ${cited.size} cited` : ''}</small>`;
+  $('#sources').innerHTML = hits.map((h, i) => {
+    const isCited = cited && cited.has(h.n);
+    const open = cited ? isCited : i < 3;
+    const kind = h.source === 'pr' ? '<span class="kind pr">PR</span>' : h.source === 'doc' ? '<span class="kind">doc</span>' : '';
+    return `<article class="src ${isCited ? 'cited' : cited ? 'quiet' : ''}" id="src-${h.n}">
+      <div class="head" tabindex="0" role="button" aria-expanded="${open}">
+        <span class="num">${h.n}</span>
+        <div><div class="path">${pathHtml(h)}</div><div class="sym">${esc(h.symbol)}</div></div>
+        <div class="right">${kind}<span class="score">${h.score.toFixed(3)}</span><a href="${esc(h.url)}" target="_blank" rel="noopener">GitHub ↗</a></div>
       </div>
-      <div class="src-body" ${i < 3 || (cited && cited.has(h.n)) ? '' : 'hidden'}>${codeView(h)}</div>`;
-    el.querySelector('.src-head').onclick = () => { const b = el.querySelector('.src-body'); b.hidden = !b.hidden; };
-    box.appendChild(el);
+      <div class="bd"${open ? '' : ' hidden'}>${body(h)}</div>
+    </article>`;
+  }).join('');
+  document.querySelectorAll('.src .head').forEach(hd => {
+    const toggle = e => {
+      if (e.target.closest('a')) return;
+      const bd = hd.nextElementSibling; bd.hidden = !bd.hidden; hd.setAttribute('aria-expanded', !bd.hidden);
+    };
+    hd.onclick = toggle;
+    hd.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(e); } };
   });
 }
 
-function jump(n) {
+window.jump = n => {
   const el = document.getElementById(`src-${n}`);
   if (!el) return;
-  el.querySelector('.src-body').hidden = false;
+  el.querySelector('.bd').hidden = false;
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400);
-}
+};
 
-// Minimal markdown: code spans, bold, bullets, paragraphs, and [n] citations.
-function renderAnswer(text, nSources) {
+function renderAnswer(text, n) {
   const inline = s => esc(s)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (_, g) => g.split(/\s*,\s*/).map(n =>
-      +n >= 1 && +n <= nSources
-        ? `<span class="cite" onclick="jump(${+n})">${n}</span>`
-        : `<span class="cite bad" title="No excerpt ${n} was provided: this citation is invented">${n}</span>`).join(''));
+    .replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (_, g) => g.split(/\s*,\s*/).map(k =>
+      +k >= 1 && +k <= n
+        ? `<button class="fn" onclick="jump(${+k})" aria-label="Source ${k}">${k}</button>`
+        : `<span class="fn bad" title="The model cited excerpt ${k}, which it was never given">${k}</span>`).join(''));
   let html = '', list = false;
   for (const raw of text.split('\n')) {
-    const line = raw.trim();
-    const bullet = /^[-*•]\s+/.test(line);
+    const line = raw.trim(), bullet = /^[-*•]\s+/.test(line);
     if (bullet && !list) { html += '<ul>'; list = true; }
     if (!bullet && list) { html += '</ul>'; list = false; }
     if (bullet) html += `<li>${inline(line.replace(/^[-*•]\s+/, ''))}</li>`;
@@ -250,37 +265,49 @@ function renderAnswer(text, nSources) {
   return html + (list ? '</ul>' : '');
 }
 
-async function post(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const j = await r.json();
+async function post(url, data) {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+  const j = await r.json().catch(() => ({ error: r.statusText }));
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
+}
+
+function shareLink(q, ask) {
+  const u = new URL(location.href);
+  u.search = new URLSearchParams({ q, mode, ...(ask ? { ask: 1 } : { search: 1 }) }).toString();
+  return u.toString();
 }
 
 async function run(withAnswer) {
   const q = $('#q').value.trim();
   if (!q || busy) return;
   busy = true; $('#ask-btn').disabled = $('#search-btn').disabled = true;
+  history.replaceState(null, '', shareLink(q, withAnswer));
   const ans = $('#answer');
+  const model = $('#backend').selectedOptions[0]?.textContent || '';
   try {
     if (withAnswer) {
-      ans.innerHTML = `<div class="empty"><span class="spin"></span>Retrieving and asking ${esc($('#backend').selectedOptions[0]?.textContent || '')}…</div>`;
+      $('#answer-title').textContent = 'Answer';
+      ans.innerHTML = `<p class="small">Retrieving excerpts and asking ${esc(model)}…</p>` + '<div class="skel"></div>'.repeat(3) + '<div class="skel" style="width:60%"></div>';
       const r = await post('/api/ask', { q, mode, backend: $('#backend').value });
       const a = r.answer;
       const cited = new Set(a.sources.filter(s => s.cited).map(s => s.n));
       renderSources(r.hits, cited);
-      const warn = a.invalid_citations.length
-        ? `<div class="warn">The model cited excerpt ${a.invalid_citations.join(', ')}, which it was never given.</div>` : '';
-      const none = cited.size === 0 ? `<div class="warn">This answer cites nothing; treat it as unsupported.</div>` : '';
-      ans.innerHTML = warn + none + renderAnswer(a.text, a.sources.length) +
-        `<div class="meta"><span>${esc(a.backend)}</span><span>model ${a.seconds.toFixed(1)}s</span><span>${cited.size}/${a.sources.length} excerpts cited</span></div>`;
+      const warn = a.invalid_citations.length ? `<div class="note">The model cited excerpt ${a.invalid_citations.map(Number).join(', ')}, which it was never given.</div>` : '';
+      const none = cited.size === 0 ? `<div class="note">This answer cites nothing, so treat it as unsupported.</div>` : '';
+      ans.innerHTML = warn + none + `<div class="body">${renderAnswer(a.text, a.sources.length)}</div>` +
+        `<div class="foot"><span>${esc(a.backend)}</span><span>${a.seconds.toFixed(1)} s</span><span>${cited.size} of ${a.sources.length} excerpts cited</span><button id="copy">Copy link</button></div>`;
     } else {
+      const t = performance.now();
       const r = await post('/api/search', { q, mode, k: 20 });
       renderSources(r.hits, null);
-      ans.innerHTML = `<div class="empty">${r.hits.length} results in ${r.ms} ms (${mode}). Press <b>Ask</b> for an answer.</div>`;
+      $('#answer-title').textContent = 'Search results';
+      ans.innerHTML = `<p>${r.hits.length} excerpts in ${Math.round(performance.now() - t)} ms using ${esc(mode)} retrieval. Press <b>Ask</b> to have a model answer from them.</p><div class="foot"><button id="copy">Copy link</button></div>`;
     }
+    const c = $('#copy');
+    if (c) c.onclick = () => navigator.clipboard?.writeText(location.href).then(() => { c.textContent = 'Copied'; });
   } catch (e) {
-    ans.innerHTML = `<div class="err">${esc(String(e.message || e))}</div>`;
+    ans.innerHTML = `<div class="err">${esc(e.message || e)}</div>`;
   } finally {
     busy = false; $('#ask-btn').disabled = $('#search-btn').disabled = false;
   }
@@ -288,17 +315,20 @@ async function run(withAnswer) {
 
 $('#ask-btn').onclick = () => run(true);
 $('#search-btn').onclick = () => run(false);
-$('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) run(true); });
+$('#q').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(true); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && document.activeElement !== $('#q') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); $('#q').focus(); }
+});
 setMode('hybrid');
 
-// Shareable links: ?q=...&ask=1 (or &search=1) runs the query on load.
 const params = new URLSearchParams(location.search);
 if (params.get('q')) {
   $('#q').value = params.get('q');
   if (params.get('mode')) setMode(params.get('mode'));
-  if (params.has('ask') || params.has('search')) {
-    infoReady.then(() => run(params.has('ask')));
-  }
+  if (params.has('ask') || params.has('search')) infoReady.then(() => run(params.has('ask')));
+}
 }
 </script>
 </body>

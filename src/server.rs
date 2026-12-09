@@ -154,6 +154,34 @@ async fn ask(
     Ok(Json(out))
 }
 
+/// Rejects requests whose `Host` is not this machine. Binding to 127.0.0.1
+/// stops other machines; this also stops DNS-rebinding pages in the user's
+/// own browser from driving the API (and spending their model quota).
+async fn local_host_only(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let host = req
+        .headers()
+        .get(axum::http::header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
+    if is_local_host(host) {
+        next.run(req).await
+    } else {
+        (
+            StatusCode::FORBIDDEN,
+            "codecite only answers requests addressed to localhost",
+        )
+            .into_response()
+    }
+}
+
+fn is_local_host(host: &str) -> bool {
+    let name = match host.rsplit_once(':') {
+        Some((name, port)) if port.chars().all(|c| c.is_ascii_digit()) => name,
+        _ => host,
+    };
+    matches!(name, "127.0.0.1" | "localhost" | "[::1]")
+}
+
 pub fn run(searcher: Searcher, default_mode: Mode, backends: Vec<String>, port: u16) -> Result<()> {
     let app = Arc::new(App {
         searcher: Mutex::new(searcher),
@@ -165,7 +193,8 @@ pub fn run(searcher: Searcher, default_mode: Mode, backends: Vec<String>, port: 
         .route("/api/info", get(info))
         .route("/api/search", post(search))
         .route("/api/ask", post(ask))
-        .with_state(app);
+        .with_state(app)
+        .layer(axum::middleware::from_fn(local_host_only));
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
@@ -174,4 +203,29 @@ pub fn run(searcher: Searcher, default_mode: Mode, backends: Vec<String>, port: 
         axum::serve(listener, router).await?;
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_local_host;
+
+    #[test]
+    fn host_check() {
+        for ok in [
+            "127.0.0.1:7878",
+            "localhost:7878",
+            "localhost",
+            "[::1]:7878",
+        ] {
+            assert!(is_local_host(ok), "{ok}");
+        }
+        for bad in [
+            "evil.example:7878",
+            "127.0.0.1.evil.example",
+            "",
+            "localhost.evil:80",
+        ] {
+            assert!(!is_local_host(bad), "{bad}");
+        }
+    }
 }
